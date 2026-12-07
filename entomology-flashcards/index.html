@@ -204,6 +204,7 @@ select {
 .sync-actions button:hover { background: #e0eee3; }
 #sync-status:empty { display: none; }
 #sync-status.error { color: #8b2e30; }
+#sync-compatibility a { color: var(--green); font-weight: 700; }
 #notice { margin-top: .6rem; font-size: .85rem; color: #355444; overflow-wrap: anywhere; }
 #notice.error { color: #8b2e30; }
 
@@ -258,6 +259,7 @@ select {
 .quick-actions .quick-nav { position: relative; z-index: 1; min-width: 44px; font-size: 1.18rem; }
 .quick-actions .quick-nav:disabled { background: transparent; }
 .card.is-quick { touch-action: pan-y pinch-zoom; }
+.card.is-quick.is-flipped { cursor: pointer; }
 .is-quick:not(.is-flipped) .quick-flip::after { content: ""; position: absolute; inset: 0; }
 .card.is-quick:not(.is-flipped) .term-panel {
   display: grid; grid-template-rows: auto 1fr auto; gap: 12px;
@@ -511,18 +513,19 @@ kbd {
         </section>
         <section class="panel cloud-sync" aria-labelledby="sync-title">
           <h3 id="sync-title">多设备同步</h3>
-          <p id="sync-help">在常用设备生成同步码，再到其他设备输入同一个码。</p>
+          <p id="sync-help">在常用设备自选或随机生成六码，再到其他设备用同一个码连接。</p>
           <form id="sync-form" autocomplete="off">
             <label for="sync-code">六位同步码</label>
             <div class="sync-actions">
               <input id="sync-code" type="text" maxlength="6" placeholder="6 位字母或数字" spellcheck="false" autocapitalize="characters" aria-describedby="sync-help">
               <button type="submit" id="sync-connect">连接</button>
-              <button type="button" id="sync-create">生成同步码</button>
+              <button type="button" id="sync-create">随机生成</button>
               <button type="button" id="sync-now" hidden>立即同步</button>
               <button type="button" id="sync-disconnect" hidden>断开</button>
             </div>
           </form>
           <p id="sync-status" role="status"></p>
+          <p id="sync-compatibility" hidden><a href="https://entomology-flashcards-sync.wmpsjhd.chatgpt.site/#settings">打开同步兼容版</a>，可在同一页面输入原来的同步码。</p>
         </section>
         <section class="panel backup" aria-labelledby="backup-title">
           <h3 id="backup-title">进度备份</h3>
@@ -1142,7 +1145,7 @@ function setCardFace(card, round) {
   byId("term-side").textContent = shown ? (quick ? "词义" : "参考答案") : "英文术语";
   flipButton.textContent = shown ? (quick ? "翻回英文" : "翻回题面") : "查看词义";
   flipButton.setAttribute("aria-expanded", String(shown));
-  byId("touch-flip-hint").textContent = shown ? "点按钮翻回" : "点卡片翻面";
+  byId("touch-flip-hint").textContent = shown ? "点卡片翻回" : "点卡片翻面";
   englishTerm.hidden = shown;
   const recallCue = byId("recall-cue");
   recallCue.hidden = !quick || shown;
@@ -1457,6 +1460,13 @@ function flipCard() {
   if (!quick) moveToCurrent();
 }
 flipButton.addEventListener("click", flipCard);
+studyCard.addEventListener("click", (event) => {
+  if (state.view !== "quick" || !state.round.flipped || event.defaultPrevented
+      || !(event.target instanceof Element)
+      || event.target.closest("button, a, input, textarea, select, summary, label")
+      || window.getSelection()?.isCollapsed === false) return;
+  flipCard();
+});
 for (const id of ["skip", "skip-revealed"]) {
   byId(id).addEventListener("click", (event) => {
     if (event.detail <= 1) finishCard("skipped");
@@ -1610,7 +1620,8 @@ openPage();
 (() => {
   "use strict";
 
-  const endpoint = "https://entomology-flashcards-sync.wmpsjhd.chatgpt.site/api/sync";
+  const syncOrigin = "https://entomology-flashcards-sync.wmpsjhd.chatgpt.site";
+  const endpoint = `${syncOrigin}/api/sync`;
   const syncStorageKey = `${storageKey}.sync`;
   const input = byId("sync-code");
   const connect = byId("sync-connect");
@@ -1618,6 +1629,7 @@ openPage();
   const refresh = byId("sync-now");
   const disconnect = byId("sync-disconnect");
   const status = byId("sync-status");
+  const compatibility = byId("sync-compatibility");
   const validCode = /^[A-Z0-9]{6}$/;
   let remembered;
   try {
@@ -1669,13 +1681,15 @@ openPage();
     create.hidden = Boolean(code);
     refresh.hidden = !code;
     disconnect.hidden = !code;
+    create.textContent = input.value ? "创建此码" : "随机生成";
     byId("sync-reset-note").hidden = !code;
     for (const button of [connect, create, refresh, disconnect]) button.disabled = busy;
   }
 
-  function showStatus(message, error = false) {
+  function showStatus(message, error = false, connectionError = false) {
     status.textContent = message;
     status.classList.toggle("error", error);
+    compatibility.hidden = !connectionError || location.origin === syncOrigin;
   }
 
   function currentProgress() {
@@ -1763,22 +1777,34 @@ openPage();
     rememberLink();
   }
 
-  async function request(action, fields = {}) {
+  async function sendRequest(body) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8500);
+    const timeout = setTimeout(() => controller.abort(), 12000);
     try {
       const response = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "text/plain;charset=UTF-8" },
         credentials: "omit",
-        cache: "no-store",
         signal: controller.signal,
-        body: JSON.stringify({ action, ...fields }),
+        body,
       });
+      if (!response.headers.get("Content-Type")?.includes("application/json")) throw new Error("Unexpected sync response");
       if (!response.ok) throw Object.assign(new Error("Sync request failed"), { status: response.status });
       return await response.json();
     } finally {
       clearTimeout(timeout);
+    }
+  }
+
+  async function request(action, fields = {}) {
+    const body = JSON.stringify({ action, ...fields });
+    try {
+      return await sendRequest(body);
+    } catch (error) {
+      if (action === "create" || !navigator.onLine
+          || !(error instanceof TypeError || error.status === 503)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return sendRequest(body);
     }
   }
 
@@ -1819,13 +1845,13 @@ openPage();
       if (action === "create") {
         const changes = sessionChanges;
         const payload = currentProgress();
-        const response = await request("create", { progress: payload });
+        const response = await request("create", { progress: payload, ...(target ? { code: target } : {}) });
         if (!validCode.test(response.code)) throw new Error("Invalid sync code response");
         code = response.code;
         input.value = code;
         if (changes === sessionChanges) pendingSession = false;
         rememberLink();
-        showStatus("已生成。请在另一台设备输入这组六位码。");
+        showStatus(target ? "已创建。请在另一台设备输入这组六位码。" : "已生成。请在另一台设备输入这组六位码。");
       } else {
         const joining = action === "join";
         const { progress, changes } = await reconcile(target, joining);
@@ -1837,15 +1863,23 @@ openPage();
         }
       }
     } catch (error) {
-      const message = error.status === 404
-        ? "没有找到这个同步码，请检查后重试。"
-        : error.status === 429
-          ? "尝试次数过多，稍等片刻再试。"
-          : error.status === 413
-            ? "这份进度超出同步大小限制，本机记录已保留。"
-            : (canStore ? "暂时无法同步，本机仍会保存进度。联网后可重试。"
-              : "暂时无法同步，当前进度仍可在本标签页使用。");
-      showStatus(message, true);
+      const knownErrors = {
+        404: "没有找到这个同步码，请核对生成设备上的六位码。",
+        409: action === "create" ? "这个码已被占用，请换一个。已有自己的码时可点「连接」。" : "两台设备正在同时更新，稍等片刻后再试。",
+        413: "这份进度超出同步大小限制。",
+        415: "同步服务和页面版本暂不一致，请刷新后再试。",
+        429: "尝试次数过多，稍等片刻后再试。",
+      };
+      const known = knownErrors[error.status];
+      const message = known ?? (!navigator.onLine
+        ? "当前设备未联网。恢复网络后可重试。"
+        : error.name === "AbortError"
+          ? "同步服务连接超时，可以试试下面的兼容版。"
+          : "当前浏览器未能连接同步服务，可以试试下面的兼容版。");
+      const fallback = location.origin === syncOrigin && !known && navigator.onLine
+        ? "当前网络暂时无法连接同步服务，可重新加载后再试。"
+        : message;
+      showStatus(fallback + (canStore ? " 本机进度已保留。" : ""), true, !known && navigator.onLine);
     } finally {
       busy = false;
       renderLink();
@@ -1860,6 +1894,7 @@ openPage();
   renderLink();
   input.addEventListener("input", () => {
     input.value = input.value.replace(/[^a-z0-9]/gi, "").toUpperCase().slice(0, 6);
+    renderLink();
   });
   byId("sync-form").addEventListener("submit", (event) => {
     event.preventDefault();
@@ -1872,7 +1907,15 @@ openPage();
     }
     sync("join", target, true);
   });
-  create.addEventListener("click", () => sync("create", "", true));
+  create.addEventListener("click", () => {
+    const target = input.value;
+    if (target && !validCode.test(target)) {
+      showStatus("自选码需要六位英文字母或数字。", true);
+      input.focus();
+      return;
+    }
+    sync("create", target, true);
+  });
   refresh.addEventListener("click", () => sync("refresh", code, true));
   disconnect.addEventListener("click", () => {
     clearTimeout(timer);
