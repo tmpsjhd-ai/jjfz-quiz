@@ -87,7 +87,7 @@ h1, h2, h3, h4, p, dl, dd { margin: 0; }
 .panel { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); }
 .settings-grid {
   display: grid; gap: 16px 20px; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
-  grid-template-areas: "setup overview" "setup backup"; grid-template-rows: auto 1fr;
+  grid-template-areas: "setup overview" "setup sync" "setup backup"; grid-template-rows: auto auto 1fr;
   align-items: start;
 }
 .settings-page .round-head { min-height: 0; }
@@ -95,6 +95,7 @@ h1, h2, h3, h4, p, dl, dd { margin: 0; }
 .settings-grid h3 { font-size: 1rem; font-weight: 750; }
 .setup { grid-area: setup; }
 .overview { grid-area: overview; }
+.cloud-sync { grid-area: sync; }
 .backup { grid-area: backup; }
 .section-head, .master-progress { display: flex; gap: .55rem; align-items: center; justify-content: space-between; }
 .section-head span { color: var(--subtle); font-size: .81rem; text-align: right; }
@@ -190,6 +191,19 @@ select {
   border: 1px solid #d3ded5; background: #f8fbf7; font-size: .81rem; font-weight: 650; color: #305746;
 }
 .backup-actions button:hover { background: #e8f2ea; }
+.cloud-sync p { margin-top: 7px; color: var(--muted); font-size: .875rem; }
+.cloud-sync label { display: block; margin: 12px 0 6px; font-size: .875rem; font-weight: 700; }
+.sync-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.sync-actions input, .sync-actions button { min-height: 42px; border: 1px solid var(--border-input); border-radius: 8px; }
+.sync-actions input {
+  flex: 1 0 7.6rem; width: 7.6rem; min-width: 0; padding: 8px 10px; color: var(--ink); background: #fbfcfb;
+  font-size: 1rem; letter-spacing: .12em; text-transform: uppercase;
+}
+.sync-actions input::placeholder { font-size: .85rem; letter-spacing: 0; }
+.sync-actions button { padding: 7px 10px; color: var(--forest-deep); background: #edf5ee; font-size: .875rem; font-weight: 700; }
+.sync-actions button:hover { background: #e0eee3; }
+#sync-status:empty { display: none; }
+#sync-status.error { color: #8b2e30; }
 #notice { margin-top: .6rem; font-size: .85rem; color: #355444; overflow-wrap: anywhere; }
 #notice.error { color: #8b2e30; }
 
@@ -245,8 +259,15 @@ select {
 .quick-actions .quick-nav:disabled { background: transparent; }
 .card.is-quick { touch-action: pan-y pinch-zoom; }
 .is-quick:not(.is-flipped) .quick-flip::after { content: ""; position: absolute; inset: 0; }
-.card.is-quick .term-panel { min-height: 230px; }
-.card.is-quick .term-panel h3 { margin-top: 22px; }
+.card.is-quick:not(.is-flipped) .term-panel {
+  display: grid; grid-template-rows: auto 1fr auto; gap: 12px;
+  min-height: clamp(320px, 57svh, 590px);
+}
+.card.is-quick:not(.is-flipped) .term-panel h3 {
+  align-self: center; margin: 0; text-align: center; font-size: clamp(2.7rem, 7.6vw, 6.25rem); text-wrap: balance;
+}
+.card.is-quick:not(.is-flipped) .term-panel h3.long { font-size: clamp(1.95rem, 5.1vw, 4.45rem); }
+.card.is-quick:not(.is-flipped) .recall-cue { margin: 0; text-align: center; }
 .card.is-flipped .term-panel { min-height: 0; padding-bottom: 17px; }
 .term-panel h3 {
   font-family: Georgia, "Times New Roman", serif; font-size: clamp(2.1rem, 4.4vw, 3.55rem);
@@ -369,7 +390,7 @@ kbd {
   .storage-tag { display: none; }
   .page-link { min-height: 38px; padding-inline: 9px; font-size: .83rem; }
   .workspace { padding: 21px 15px 36px; }
-  .settings-grid { grid-template: "setup" auto "overview" auto "backup" auto / minmax(0, 1fr); gap: 13px; }
+  .settings-grid { grid-template: "setup" auto "overview" auto "sync" auto "backup" auto / minmax(0, 1fr); gap: 13px; }
   .settings-grid > .panel { padding: 16px; }
   .round-head { min-height: 0; margin-bottom: 14px; align-items: center; gap: 10px; }
   .round-head p { font-size: .84rem; margin-top: 5px; }
@@ -378,7 +399,9 @@ kbd {
   .round-counter span { font-size: .75rem; }
   .card { border-radius: 15px; }
   .term-panel { padding: 20px 17px 25px; min-height: 126px; }
-  .card.is-quick .term-panel { min-height: 185px; }
+  .card.is-quick:not(.is-flipped) .term-panel { min-height: clamp(278px, 51svh, 450px); }
+  .card.is-quick:not(.is-flipped) .term-panel h3 { font-size: clamp(2.55rem, 11.8vw, 4.5rem); }
+  .card.is-quick:not(.is-flipped) .term-panel h3.long { font-size: clamp(1.8rem, 8.1vw, 3.35rem); }
   .card.is-flipped .term-panel { min-height: 0; }
   .quick-actions button { padding-inline: 9px; }
   .quick-actions .quick-flip { min-width: 82px; }
@@ -485,6 +508,21 @@ kbd {
             <button class="reset-button" id="reset-progress" type="button">重置学习进度</button>
             <p id="reset-status" role="status"></p>
           </div>
+        </section>
+        <section class="panel cloud-sync" aria-labelledby="sync-title">
+          <h3 id="sync-title">多设备同步</h3>
+          <p id="sync-help">在常用设备生成同步码，再到其他设备输入同一个码。</p>
+          <form id="sync-form" autocomplete="off">
+            <label for="sync-code">六位同步码</label>
+            <div class="sync-actions">
+              <input id="sync-code" type="text" maxlength="6" placeholder="6 位字母或数字" spellcheck="false" autocapitalize="characters" aria-describedby="sync-help">
+              <button type="submit" id="sync-connect">连接</button>
+              <button type="button" id="sync-create">生成同步码</button>
+              <button type="button" id="sync-now" hidden>立即同步</button>
+              <button type="button" id="sync-disconnect" hidden>断开</button>
+            </div>
+          </form>
+          <p id="sync-status" role="status"></p>
         </section>
         <section class="panel backup" aria-labelledby="backup-title">
           <h3 id="backup-title">进度备份</h3>
@@ -603,7 +641,7 @@ kbd {
   <dialog id="reset-dialog" aria-labelledby="reset-title" aria-describedby="reset-description">
     <form method="dialog">
       <h2 id="reset-title">重置学习进度？</h2>
-      <p id="reset-description">确认后会清空全部章节的学习记录并重新出卡，已保存的选卡设置会保留。</p>
+      <p id="reset-description">确认后会清空全部章节的学习记录并重新出卡，已保存的选卡设置会保留。<span id="sync-reset-note" hidden> 重置也会同步到使用同一同步码的其他设备。</span></p>
       <div class="dialog-actions">
         <button class="secondary" value="cancel" autofocus>取消</button>
         <button class="reset-button" value="reset">确认重置</button>
@@ -971,18 +1009,20 @@ function mergeStoredProgress(raw) {
   return true;
 }
 
-function persist() {
-  if (!canStore) return false;
-  try {
-    const resetElsewhere = mergeStoredProgress(localStorage.getItem(storageKey));
-    localStorage.setItem(storageKey, JSON.stringify(state));
-    if (resetElsewhere) renderRound();
-    return resetElsewhere;
-  } catch {
-    canStore = false;
-    showStorageFallback();
-    return false;
+function persist({ cloud = false } = {}) {
+  let resetElsewhere = false;
+  if (canStore) {
+    try {
+      if (!cloud) resetElsewhere = mergeStoredProgress(localStorage.getItem(storageKey));
+      localStorage.setItem(storageKey, JSON.stringify(state));
+      if (resetElsewhere) renderRound();
+    } catch {
+      canStore = false;
+      showStorageFallback();
+    }
   }
+  if (!cloud) window.dispatchEvent(new Event("flashcards-progress"));
+  return resetElsewhere;
 }
 
 function groupLabel(selection) {
@@ -1555,6 +1595,7 @@ window.addEventListener("storage", (event) => {
   if (event.key !== storageKey || !event.newValue) return;
   if (mergeStoredProgress(event.newValue)) renderRound();
   else updateSummary();
+  window.dispatchEvent(new Event("flashcards-progress"));
 });
 window.addEventListener("focus", updateSummary);
 window.addEventListener("hashchange", () => openPage(true));
@@ -1563,6 +1604,309 @@ syncControls();
 if (state.round) renderRound();
 if (!state.round) startRound();
 openPage();
+
+</script>
+  <script>
+(() => {
+  "use strict";
+
+  const endpoint = "https://entomology-flashcards-sync.wmpsjhd.chatgpt.site/api/sync";
+  const syncStorageKey = `${storageKey}.sync`;
+  const input = byId("sync-code");
+  const connect = byId("sync-connect");
+  const create = byId("sync-create");
+  const refresh = byId("sync-now");
+  const disconnect = byId("sync-disconnect");
+  const status = byId("sync-status");
+  const validCode = /^[A-Z0-9]{6}$/;
+  let remembered;
+  try {
+    remembered = JSON.parse(localStorage.getItem(syncStorageKey));
+  } catch {
+    remembered = null;
+  }
+  let code = validCode.test(remembered?.code) ? remembered.code : "";
+  let pendingSession = Boolean(code && remembered?.pendingSession);
+  let sessionChanges = 0;
+  let busy = false;
+  let queued = false;
+  let timer;
+
+  function normalizeSession(session) {
+    if (!session) return null;
+    const round = sanitizeRound(session.round);
+    if (round) {
+      delete round.draft;
+      delete round.revealed;
+      delete round.flipped;
+    }
+    return {
+      round,
+      options: sanitizeOptions(session.options),
+      view: session.view === "write" ? "write" : "quick",
+    };
+  }
+
+  function sessionSnapshot() {
+    return normalizeSession(state);
+  }
+
+  let sessionDigest = JSON.stringify(sessionSnapshot());
+
+  function rememberLink() {
+    try {
+      if (code) localStorage.setItem(syncStorageKey, JSON.stringify({ code, pendingSession }));
+      else localStorage.removeItem(syncStorageKey);
+    } catch {
+      // The connection can still be used for this tab's lifetime.
+    }
+  }
+
+  function renderLink() {
+    input.readOnly = Boolean(code);
+    input.disabled = busy && !code;
+    connect.hidden = Boolean(code);
+    create.hidden = Boolean(code);
+    refresh.hidden = !code;
+    disconnect.hidden = !code;
+    byId("sync-reset-note").hidden = !code;
+    for (const button of [connect, create, refresh, disconnect]) button.disabled = busy;
+  }
+
+  function showStatus(message, error = false) {
+    status.textContent = message;
+    status.classList.toggle("error", error);
+  }
+
+  function currentProgress() {
+    return { resetAt: state.resetAt, records: { ...state.records }, session: sessionSnapshot() };
+  }
+
+  function normalizeProgress(value) {
+    return {
+      resetAt: resetTime(value),
+      records: schedule.sanitizeRecords(value?.records, cards.keys()),
+      session: normalizeSession(value?.session),
+    };
+  }
+
+  function mergeRecordSets(remote, local) {
+    const records = { ...remote };
+    for (const [id, record] of Object.entries(local)) {
+      if (!records[id] || record.last > records[id].last) records[id] = record;
+    }
+    return records;
+  }
+
+  function sameRecords(a, b) {
+    const ids = Object.keys(a);
+    return ids.length === Object.keys(b).length
+      && ids.every((id) => JSON.stringify(a[id]) === JSON.stringify(b[id]));
+  }
+
+  function sameProgress(a, b) {
+    return a.resetAt === b.resetAt && sameRecords(a.records, b.records)
+      && JSON.stringify(a.session) === JSON.stringify(b.session);
+  }
+
+  function recordsAfter(records, time) {
+    return Object.fromEntries(Object.entries(records).filter(([, record]) => record.last > time));
+  }
+
+  function resolveProgress(remote, joining) {
+    const local = currentProgress();
+    if (!joining && local.resetAt > remote.resetAt) return local;
+    if (!joining && remote.resetAt > local.resetAt) return remote;
+    const localRecords = remote.resetAt > local.resetAt ? recordsAfter(local.records, remote.resetAt) : local.records;
+    return {
+      resetAt: remote.resetAt,
+      records: mergeRecordSets(remote.records, localRecords),
+      session: ((joining || !pendingSession) && remote.session) || local.session,
+    };
+  }
+
+  function applyProgress(progress, changesAtRequest, joining) {
+    if (!joining && state.resetAt > progress.resetAt) return;
+    const newerReset = progress.resetAt > state.resetAt;
+    const changedWhileSyncing = sessionChanges !== changesAtRequest;
+    const localRecords = newerReset
+      ? (joining ? recordsAfter(state.records, progress.resetAt) : {})
+      : state.records;
+    state.records = mergeRecordSets(progress.records, localRecords);
+    state.resetAt = progress.resetAt;
+
+    const incoming = progress.session;
+    const oldRound = state.round;
+    const newRound = sanitizeRound(incoming?.round);
+    const currentId = oldRound?.ids[oldRound.index];
+    const sameCard = newRound && currentId && newRound.ids[newRound.index] === currentId;
+    const hasDraft = Boolean(oldRound?.draft.zh || oldRound?.draft.definition);
+    if (incoming && (newerReset || (!changedWhileSyncing && (!hasDraft || sameCard || joining)))
+        && JSON.stringify(incoming) !== sessionDigest) {
+      const settingsChanged = JSON.stringify(state.options) !== JSON.stringify(incoming.options);
+      state.options = incoming.options;
+      state.view = incoming.view;
+      state.round = newRound ?? createRound();
+      if (sameCard && !newerReset) {
+        state.round.draft = oldRound.draft;
+        state.round.revealed = oldRound.revealed;
+        state.round.flipped = oldRound.flipped;
+      }
+      if (settingsChanged) syncControls();
+      renderRound();
+      sessionDigest = JSON.stringify(sessionSnapshot());
+    } else {
+      updateSummary();
+    }
+    if (!changedWhileSyncing || newerReset) pendingSession = false;
+    persist({ cloud: true });
+    rememberLink();
+  }
+
+  async function request(action, fields = {}) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8500);
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "omit",
+        cache: "no-store",
+        signal: controller.signal,
+        body: JSON.stringify({ action, ...fields }),
+      });
+      if (!response.ok) throw Object.assign(new Error("Sync request failed"), { status: response.status });
+      return await response.json();
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  async function reconcile(target, joining) {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const response = await request("read", { code: target });
+      const remote = normalizeProgress(response.progress);
+      const changes = sessionChanges;
+      const merged = resolveProgress(remote, joining);
+      if (!sameProgress(remote, merged)) {
+        try {
+          await request("write", { code: target, revision: response.revision, progress: merged });
+        } catch (error) {
+          if (error.status === 409) continue;
+          throw error;
+        }
+      }
+      return { progress: merged, changes };
+    }
+    throw new Error("Sync conflict");
+  }
+
+  function scheduleSync(delay = 900) {
+    if (!code) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => sync("refresh"), delay);
+  }
+
+  async function sync(action, target = code, manual = false) {
+    if (busy) {
+      queued = true;
+      return;
+    }
+    busy = true;
+    renderLink();
+    if (manual) showStatus("正在同步…");
+    try {
+      if (action === "create") {
+        const changes = sessionChanges;
+        const payload = currentProgress();
+        const response = await request("create", { progress: payload });
+        if (!validCode.test(response.code)) throw new Error("Invalid sync code response");
+        code = response.code;
+        input.value = code;
+        if (changes === sessionChanges) pendingSession = false;
+        rememberLink();
+        showStatus("已生成。请在另一台设备输入这组六位码。");
+      } else {
+        const joining = action === "join";
+        const { progress, changes } = await reconcile(target, joining);
+        code = target;
+        input.value = code;
+        applyProgress(progress, changes, joining);
+        if (manual || !status.textContent || status.classList.contains("error")) {
+          showStatus("已同步。其他设备可使用同一个码连接。");
+        }
+      }
+    } catch (error) {
+      const message = error.status === 404
+        ? "没有找到这个同步码，请检查后重试。"
+        : error.status === 429
+          ? "尝试次数过多，稍等片刻再试。"
+          : error.status === 413
+            ? "这份进度超出同步大小限制，本机记录已保留。"
+            : (canStore ? "暂时无法同步，本机仍会保存进度。联网后可重试。"
+              : "暂时无法同步，当前进度仍可在本标签页使用。");
+      showStatus(message, true);
+    } finally {
+      busy = false;
+      renderLink();
+      if (queued) {
+        queued = false;
+        scheduleSync();
+      }
+    }
+  }
+
+  input.value = code;
+  renderLink();
+  input.addEventListener("input", () => {
+    input.value = input.value.replace(/[^a-z0-9]/gi, "").toUpperCase().slice(0, 6);
+  });
+  byId("sync-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (code) return;
+    const target = input.value.trim().toUpperCase();
+    if (!validCode.test(target)) {
+      showStatus("请输入六位英文字母或数字。", true);
+      input.focus();
+      return;
+    }
+    sync("join", target, true);
+  });
+  create.addEventListener("click", () => sync("create", "", true));
+  refresh.addEventListener("click", () => sync("refresh", code, true));
+  disconnect.addEventListener("click", () => {
+    clearTimeout(timer);
+    code = "";
+    pendingSession = false;
+    input.value = "";
+    rememberLink();
+    renderLink();
+    showStatus("已断开。本机进度仍可使用。");
+    input.focus();
+  });
+  window.addEventListener("flashcards-progress", () => {
+    const digest = JSON.stringify(sessionSnapshot());
+    if (digest !== sessionDigest) {
+      sessionDigest = digest;
+      sessionChanges += 1;
+      pendingSession = true;
+      if (code) rememberLink();
+    }
+    if (code || busy) {
+      if (busy) queued = true;
+      else scheduleSync();
+    }
+  });
+  window.addEventListener("online", () => scheduleSync(50));
+  window.addEventListener("focus", () => scheduleSync(150));
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") scheduleSync(100);
+  });
+  setInterval(() => {
+    if (document.visibilityState === "visible") scheduleSync(50);
+  }, 20000);
+  if (code) scheduleSync(50);
+})();
 
 </script>
 </body>
