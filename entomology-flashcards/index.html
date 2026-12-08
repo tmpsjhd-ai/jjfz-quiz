@@ -258,7 +258,8 @@ select {
 .quick-actions .quick-flip:hover { background: #cde8d5; }
 .quick-actions .quick-nav { position: relative; z-index: 1; min-width: 44px; font-size: 1.18rem; }
 .quick-actions .quick-nav:disabled { background: transparent; }
-.card.is-quick { touch-action: pan-y pinch-zoom; }
+#write-prev:disabled { color: #bed0c5; background: transparent; }
+.card { touch-action: pan-y pinch-zoom; }
 .card.is-quick.is-flipped { cursor: pointer; }
 .is-quick:not(.is-flipped) .quick-flip::after { content: ""; position: absolute; inset: 0; }
 .card.is-quick:not(.is-flipped) .term-panel {
@@ -562,8 +563,10 @@ kbd {
             <p id="term-side">英文术语</p>
             <div class="quick-actions" id="quick-actions" hidden>
               <button class="quick-nav" id="quick-prev" type="button" aria-label="上一张" aria-keyshortcuts="A ArrowLeft" title="上一张（A / ←）">←</button>
+              <button id="write-prev" type="button" aria-keyshortcuts="A ArrowLeft Alt+A" hidden>上一题</button>
               <button class="quick-flip" id="quick-flip" type="button" aria-controls="reference" aria-expanded="false">查看词义</button>
               <button class="quick-nav" id="quick-next" type="button" aria-label="下一张" aria-keyshortcuts="D ArrowRight" title="下一张（D / →）">→</button>
+              <button id="write-resume" type="button" hidden>回到当前题</button>
             </div>
           </div>
           <h3 id="english-term" lang="en" translate="no"></h3>
@@ -620,6 +623,10 @@ kbd {
         <span class="keyboard-nav-hint"><kbd>空格</kbd> 翻面</span>
         <span class="keyboard-nav-hint"><kbd>D</kbd> 下一张</span>
         <span class="touch-nav-hint">右滑上一张 · <span id="touch-flip-hint">点卡片翻面</span> · 左滑下一张</span>
+      </div>
+      <div class="quick-nav-hint" id="write-nav-hint" hidden>
+        <span class="keyboard-nav-hint"><kbd>A</kbd> 上一题 · 输入时用 <kbd>Alt</kbd> + <kbd>A</kbd></span>
+        <span class="touch-nav-hint">右滑回看上一题 · 回看时左滑往前</span>
       </div>
       <section class="panel round-result" id="round-result" aria-labelledby="result-title" hidden>
         <h3 id="result-title"></h3>
@@ -1129,20 +1136,27 @@ function showReviewDelays(id) {
 }
 
 function displayedIndex(round) {
-  return state.view === "quick" ? (round.browseIndex ?? round.index) : round.index;
+  return round.browseIndex ?? round.index;
 }
 
 function setCardFace(card, round) {
   const quick = state.view === "quick";
-  const shown = quick ? round.flipped : round.revealed;
+  const writeHistory = !quick && round.browseIndex !== null;
+  const shown = quick ? round.flipped : writeHistory || round.revealed;
+  const first = displayedIndex(round) === 0;
 
   studyCard.classList.toggle("is-quick", quick);
   studyCard.classList.toggle("is-flipped", shown);
-  byId("quick-actions").hidden = !quick && !shown;
+  byId("quick-actions").hidden = false;
   byId("quick-prev").hidden = !quick;
-  byId("quick-prev").disabled = displayedIndex(round) === 0;
+  byId("quick-prev").disabled = first;
   byId("quick-next").hidden = !quick;
-  byId("term-side").textContent = shown ? (quick ? "词义" : "参考答案") : "英文术语";
+  byId("write-prev").hidden = quick;
+  byId("write-prev").disabled = first;
+  byId("write-resume").hidden = !writeHistory;
+  byId("write-resume").textContent = round.index === round.ids.length ? "回到本轮结果" : "回到当前题";
+  flipButton.hidden = writeHistory || (!quick && !shown);
+  byId("term-side").textContent = writeHistory ? "回看 · 参考答案" : shown ? (quick ? "词义" : "参考答案") : "英文术语";
   flipButton.textContent = shown ? (quick ? "翻回英文" : "翻回题面") : "查看词义";
   flipButton.setAttribute("aria-expanded", String(shown));
   byId("touch-flip-hint").textContent = shown ? "点卡片翻回" : "点卡片翻面";
@@ -1153,10 +1167,10 @@ function setCardFace(card, round) {
   byId("card-body").hidden = quick && !shown;
   byId("answer-form").hidden = quick || shown;
   reference.hidden = !shown;
-  byId("grade-panel").hidden = quick || !shown;
+  byId("grade-panel").hidden = quick || writeHistory || !shown;
 
-  const writtenTerm = !quick && shown ? round.draft.zh.trim() : "";
-  const writtenDefinition = !quick && shown ? round.draft.definition.trim() : "";
+  const writtenTerm = !quick && !writeHistory && shown ? round.draft.zh.trim() : "";
+  const writtenDefinition = !quick && !writeHistory && shown ? round.draft.definition.trim() : "";
   byId("written-attempt").hidden = !writtenTerm && !writtenDefinition;
   byId("attempt-term").textContent = writtenTerm;
   byId("attempt-term").hidden = !writtenTerm;
@@ -1175,7 +1189,7 @@ function setCardFace(card, round) {
   status.classList.remove("match");
   if (!shown) return;
 
-  if (!quick) {
+  if (!quick && !writeHistory) {
     const answer = normalizeChinese(round.draft.zh);
     const match = Boolean(answer) && card.answers.some((name) => normalizeChinese(name) === answer);
     status.textContent = match ? "中文名匹配" : answer ? "请核对中文名" : "未填写中文名";
@@ -1233,7 +1247,9 @@ function renderResult(round) {
     : !round.correction && retry ? "可以先重答本轮的易错词，再进入下一组。" : "";
   note.hidden = !note.textContent;
   byId("result-stats").hidden = empty || (quick && scored === 0);
-  byId("review-round").hidden = empty || !quick;
+  const review = byId("review-round");
+  review.hidden = empty;
+  review.textContent = quick ? "回看本轮" : "回看上一题";
   for (const key of countKeys) {
     byId(`result-${key}`).textContent = round.counts[key];
   }
@@ -1260,7 +1276,8 @@ function renderRound() {
   const current = cards.get(round.ids[position]);
   studyCard.hidden = !current;
   byId("quick-nav-hint").hidden = !current || state.view !== "quick";
-  byId("history-label").hidden = state.view !== "quick" || round.browseIndex === null;
+  byId("write-nav-hint").hidden = !current || state.view !== "write";
+  byId("history-label").hidden = round.browseIndex === null;
   for (const button of viewButtons) {
     button.setAttribute("aria-pressed", String(button.dataset.view === state.view));
   }
@@ -1287,7 +1304,7 @@ function renderRound() {
 }
 
 function saveDraft() {
-  if (studyCard.hidden || state.view !== "write" || state.round.revealed) return;
+  if (studyCard.hidden || state.view !== "write" || state.round.revealed || state.round.browseIndex !== null) return;
   state.round.draft = { zh: chineseAnswer.value, definition: definitionAnswer.value };
   persist();
 }
@@ -1295,7 +1312,7 @@ function saveDraft() {
 function reveal() {
   const round = state.round;
   const current = cards.get(round.ids[round.index]);
-  if (!current || state.view !== "write" || round.revealed) return;
+  if (!current || state.view !== "write" || round.revealed || round.browseIndex !== null) return;
   round.draft = { zh: chineseAnswer.value, definition: definitionAnswer.value };
   round.revealed = true;
   if (persist()) return;
@@ -1307,7 +1324,8 @@ function reveal() {
 function moveToCurrent() {
   let active = result;
   if (!studyCard.hidden) {
-    if (state.view === "quick" || state.round.revealed) active = flipButton;
+    if (state.view === "write" && state.round.browseIndex !== null) active = byId("write-resume");
+    else if (state.view === "quick" || state.round.revealed) active = flipButton;
     else active = desktopInput.matches ? chineseAnswer : englishTerm;
   }
   if (active === result || active === englishTerm) active.tabIndex = -1;
@@ -1335,7 +1353,7 @@ function finishCard(grade) {
   const round = state.round;
   const id = round.ids[round.index];
   const canGrade = state.view === "write" && round.revealed;
-  if (!id || (state.view === "quick" && round.browseIndex !== null) || (grade !== "skipped" && !canGrade)) return;
+  if (!id || round.browseIndex !== null || (grade !== "skipped" && !canGrade)) return;
   if (grade !== "skipped") {
     state.records[id] = schedule.recordAfter(state.records[id], grade, Date.now());
     if (grade !== "good") round.missed.push(id);
@@ -1353,20 +1371,20 @@ function finishCard(grade) {
   moveToCurrent();
 }
 
-function turnQuickPage(direction) {
-  if (studyPage.hidden || state.view !== "quick") return;
+function turnPage(direction) {
+  if (studyPage.hidden) return;
   const round = state.round;
   const position = displayedIndex(round);
   const nextIndex = position + direction;
   if (nextIndex < 0 || nextIndex > round.ids.length) return;
   if (position === round.index && direction > 0) {
-    finishCard("skipped");
+    if (state.view === "quick") finishCard("skipped");
     return;
   }
-  showQuickPosition(nextIndex);
+  showBrowsePosition(nextIndex);
 }
 
-function showQuickPosition(position) {
+function showBrowsePosition(position) {
   const round = state.round;
   round.browseIndex = position < round.index ? position : null;
   round.flipped = false;
@@ -1443,7 +1461,7 @@ for (const button of viewButtons) {
     state.view = button.dataset.view;
     persist();
     renderRound();
-    if (state.view === "write" && !state.round.revealed && !studyCard.hidden && desktopInput.matches) {
+    if (state.view === "write" && !studyCard.hidden && !byId("answer-form").hidden && desktopInput.matches) {
       chineseAnswer.focus({ preventScroll: true });
     }
   });
@@ -1453,6 +1471,7 @@ function flipCard() {
   const card = cards.get(round.ids[displayedIndex(round)]);
   if (!card) return;
   const quick = state.view === "quick";
+  if (!quick && round.browseIndex !== null) return;
   if (quick) round.flipped = !round.flipped;
   else round.revealed = false;
   if (persist()) return;
@@ -1473,18 +1492,28 @@ for (const id of ["skip", "skip-revealed"]) {
   });
 }
 byId("quick-prev").addEventListener("click", (event) => {
-  if (event.detail <= 1) turnQuickPage(-1);
+  if (event.detail <= 1) turnPage(-1);
 });
 byId("quick-next").addEventListener("click", (event) => {
-  if (event.detail <= 1) turnQuickPage(1);
+  if (event.detail <= 1) turnPage(1);
 });
-byId("review-round").addEventListener("click", () => showQuickPosition(0));
+byId("write-prev").addEventListener("click", (event) => {
+  if (event.detail <= 1) turnPage(-1);
+});
+byId("write-resume").addEventListener("click", () => showBrowsePosition(state.round.index));
+byId("review-round").addEventListener("click", () => {
+  showBrowsePosition(state.view === "quick" ? 0 : state.round.index - 1);
+});
+
+function isEditing(target) {
+  return target instanceof Element && Boolean(target.closest("input, textarea, select, [contenteditable]"));
+}
 
 let swipeStart = null;
 let ignoreHandledTouchClick = false;
 document.addEventListener("pointerdown", (event) => {
   ignoreHandledTouchClick = false;
-  swipeStart = state.view === "quick" && event.pointerType === "touch" && event.isPrimary && studyCard.contains(event.target)
+  swipeStart = event.pointerType === "touch" && event.isPrimary && studyCard.contains(event.target) && !isEditing(event.target)
     ? { id: event.pointerId, x: event.clientX, y: event.clientY }
     : null;
 });
@@ -1503,7 +1532,7 @@ studyCard.addEventListener("pointerup", (event) => {
     return;
   }
   ignoreHandledTouchClick = true;
-  turnQuickPage(across < 0 ? 1 : -1);
+  turnPage(across < 0 ? 1 : -1);
 });
 document.addEventListener("click", (event) => {
   if (!ignoreHandledTouchClick || event.detail === 0) return;
@@ -1533,21 +1562,28 @@ byId("select-all").addEventListener("click", () => setModeAndStart("all"));
 
 document.addEventListener("keydown", (event) => {
   if (event.repeat || event.isComposing || studyPage.hidden || document.querySelector("dialog[open]")) return;
-  if (state.view === "write" && !studyCard.hidden && (event.ctrlKey || event.metaKey) && event.key === "Enter" && !state.round.revealed) {
+  const key = event.key.toLowerCase();
+  const editing = isEditing(event.target);
+  if (state.view === "write" && !studyCard.hidden && (event.ctrlKey || event.metaKey) && key === "enter"
+      && !state.round.revealed && state.round.browseIndex === null) {
     event.preventDefault();
     reveal();
     return;
   }
-  if (event.ctrlKey || event.metaKey || event.altKey
-      || event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]")) return;
-  const key = event.key.toLowerCase();
+  if (state.view === "write" && editing && event.altKey && !event.ctrlKey && !event.metaKey && event.code === "KeyA") {
+    event.preventDefault();
+    turnPage(-1);
+    return;
+  }
+  if (event.ctrlKey || event.metaKey || event.altKey || editing) return;
+  const previous = key === "a" || key === "arrowleft";
+  const next = key === "d" || key === "arrowright";
+  if (previous || (next && (state.view === "quick" || state.round.browseIndex !== null))) {
+    event.preventDefault();
+    turnPage(previous ? -1 : 1);
+    return;
+  }
   if (state.view === "quick") {
-    const previous = key === "a" || key === "arrowleft";
-    if (previous || key === "d" || key === "arrowright") {
-      event.preventDefault();
-      turnQuickPage(previous ? -1 : 1);
-      return;
-    }
     if (key === " " && !studyCard.hidden
         && (event.target === flipButton || !(event.target instanceof Element && event.target.closest("button, a, summary")))) {
       event.preventDefault();
@@ -1651,6 +1687,7 @@ openPage();
       delete round.draft;
       delete round.revealed;
       delete round.flipped;
+      if (session.view === "write") round.browseIndex = null;
     }
     return {
       round,
